@@ -1,0 +1,1026 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>像素足球對決 PIXEL SOCCER CLASH</title>
+<style>
+  :root{
+    --bg-night:#0b1622;
+    --bg-night2:#132a40;
+    --pitch:#2d5a27;
+    --pitch-alt:#356b2e;
+    --cream:#f1faee;
+    --gold:#f4c542;
+    --red:#e6484f;
+    --red-dark:#a5262c;
+    --blue:#25436b;
+    --blue-dark:#16283f;
+    --line:#e9f5e1;
+  }
+  *{box-sizing:border-box;}
+  html,body{
+    margin:0;padding:0;height:100%;
+    background:radial-gradient(ellipse at 50% -10%, #1c3350 0%, var(--bg-night) 60%);
+    font-family:'Courier New', monospace;
+    color:var(--cream);
+    display:flex;align-items:center;justify-content:center;
+    overflow:hidden;
+  }
+  #stage{
+    position:relative;
+    width:800px;height:450px;
+    box-shadow:0 0 0 4px #000, 0 0 0 8px #3a2a12, 0 20px 60px rgba(0,0,0,0.6);
+    background:#000;
+  }
+  canvas{display:block;image-rendering:pixelated;width:800px;height:450px;}
+  #scanlines{
+    position:absolute;inset:0;pointer-events:none;
+    background:repeating-linear-gradient(rgba(0,0,0,0) 0px, rgba(0,0,0,0) 2px, rgba(0,0,0,0.12) 3px);
+    mix-blend-mode:multiply;
+  }
+  #vignette{
+    position:absolute;inset:0;pointer-events:none;
+    box-shadow:inset 0 0 90px 30px rgba(0,0,0,0.55);
+  }
+  .overlay{
+    position:absolute;inset:0;
+    display:flex;flex-direction:column;align-items:center;justify-content:center;
+    gap:16px;
+    background:rgba(6,12,20,0.86);
+    text-align:center;
+    padding:20px;
+  }
+  .hidden{display:none !important;}
+  h1.logo{
+    font-size:38px;letter-spacing:3px;margin:0;
+    color:var(--gold);
+    text-shadow:3px 3px 0 #7a4e0a, -2px -2px 0 rgba(0,0,0,0.4);
+    text-transform:uppercase;
+  }
+  h1.logo small{display:block;font-size:15px;color:var(--cream);letter-spacing:6px;margin-top:6px;text-shadow:2px 2px 0 #000;}
+  .subtitle{font-size:12px;color:#9fb6c9;letter-spacing:2px;max-width:520px;line-height:1.8;}
+  .btn{
+    font-family:inherit;
+    font-size:15px;
+    letter-spacing:2px;
+    text-transform:uppercase;
+    padding:12px 26px;
+    background:var(--red);
+    color:var(--cream);
+    border:none;
+    box-shadow:4px 4px 0 #000;
+    cursor:pointer;
+    transition:transform .05s ease;
+  }
+  .btn:hover{transform:translate(-2px,-2px);box-shadow:6px 6px 0 #000;}
+  .btn:active{transform:translate(2px,2px);box-shadow:1px 1px 0 #000;}
+  .btn.blue{background:var(--blue);}
+  .btn.gold{background:var(--gold);color:#3a2a05;}
+  .btn.ghost{background:transparent;box-shadow:none;color:#8fa4b8;font-size:12px;padding:6px 10px;}
+  .btn.ghost:hover{color:var(--cream);transform:none;box-shadow:none;}
+  .row{display:flex;gap:18px;flex-wrap:wrap;justify-content:center;}
+  .cards{display:flex;gap:24px;}
+  .card{
+    width:190px;
+    background:#0e1c2c;
+    border:3px solid #000;
+    box-shadow:5px 5px 0 rgba(0,0,0,0.5);
+    padding:14px;
+    cursor:pointer;
+  }
+  .card:hover{outline:2px solid var(--gold);}
+  .card.picked{outline:3px solid var(--gold);}
+  .card .name{font-size:15px;letter-spacing:1px;margin-bottom:6px;text-transform:uppercase;}
+  .card .swatch{width:100%;height:70px;margin-bottom:8px;image-rendering:pixelated;}
+  .statbar{height:8px;background:#1c2f42;margin:4px 0;position:relative;}
+  .statbar i{position:absolute;left:0;top:0;bottom:0;background:var(--gold);}
+  .statlabel{font-size:9px;letter-spacing:1px;display:flex;justify-content:space-between;color:#9fb6c9;}
+  .who{font-size:11px;color:var(--gold);letter-spacing:2px;margin-bottom:4px;}
+  .hint{font-size:10px;color:#6c8299;letter-spacing:1px;line-height:1.7;max-width:480px;}
+  .diffrow{display:flex;gap:10px;}
+  .diffrow .btn{font-size:12px;padding:8px 14px;background:#1c2f42;box-shadow:3px 3px 0 #000;}
+  .diffrow .btn.active{background:var(--gold);color:#2a1c02;}
+  #popupLayer{position:absolute;inset:0;pointer-events:none;}
+</style>
+</head>
+<body>
+<div id="stage">
+  <canvas id="game" width="800" height="450"></canvas>
+  <div id="scanlines"></div>
+  <div id="vignette"></div>
+
+  <div id="screen-title" class="overlay">
+    <h1 class="logo">PIXEL SOCCER CLASH<small>像 素 足 球 對 決</small></h1>
+    <p class="subtitle">用方向鍵移動與跳躍把球擊向對面場地。原創像素球員，靈感來自綠茵場上的速度與力量，並非任何真實球員或球隊。</p>
+    <div class="row">
+      <button class="btn" id="btnToMode">開始比賽 START</button>
+    </div>
+    <p class="hint">P1：方向鍵 ← → 移動 ／ ↑ 跳躍 ／ ↓ 蓄勢殺球　　P2：A D 移動 ／ W 跳躍 ／ S 蓄勢殺球<br>技巧：快速連按兩下 ← 或 → 可觸發「滑鏟救球」，貼地衝刺接球（無法殺球，屬防守用）</p>
+  </div>
+
+  <div id="screen-mode" class="overlay hidden">
+    <h1 class="logo" style="font-size:24px;">選擇模式</h1>
+    <div class="row">
+      <button class="btn" id="btn2p">雙人對戰 2P</button>
+      <button class="btn blue" id="btnAI">單人 VS AI</button>
+    </div>
+    <div id="diffWrap" class="hidden">
+      <p class="subtitle" style="margin-bottom:6px;">AI 難度</p>
+      <div class="diffrow">
+        <button class="btn" data-d="easy">簡單</button>
+        <button class="btn active" data-d="normal">普通</button>
+        <button class="btn" data-d="hard">困難</button>
+      </div>
+    </div>
+    <button class="btn ghost" id="backFromMode">← 返回</button>
+  </div>
+
+  <div id="screen-select" class="overlay hidden">
+    <h1 class="logo" style="font-size:22px;">選擇角色</h1>
+    <div class="who" id="selWhoLabel">P1 請選擇角色</div>
+    <div class="cards">
+      <div class="card" id="cardSpeedy">
+        <div class="name" style="color:#ff7b7f;">閃電前鋒</div>
+        <canvas class="swatch" id="swSpeedy" width="120" height="90"></canvas>
+        <div class="statlabel"><span>速度 SPD</span></div>
+        <div class="statbar"><i style="width:92%"></i></div>
+        <div class="statlabel"><span>跳躍 JUMP</span></div>
+        <div class="statbar"><i style="width:60%"></i></div>
+        <div class="statlabel"><span>殺球 POWER</span></div>
+        <div class="statbar"><i style="width:55%"></i></div>
+        <p class="hint" style="text-align:left;">必殺：極速平射，低平快速貼網竄入，出手快、回收快。</p>
+      </div>
+      <div class="card" id="cardPower">
+        <div class="name" style="color:#7fa6ff;">重炮中鋒</div>
+        <canvas class="swatch" id="swPower" width="120" height="90"></canvas>
+        <div class="statlabel"><span>速度 SPD</span></div>
+        <div class="statbar"><i style="width:50%"></i></div>
+        <div class="statlabel"><span>跳躍 JUMP</span></div>
+        <div class="statbar"><i style="width:85%"></i></div>
+        <div class="statlabel"><span>殺球 POWER</span></div>
+        <div class="statbar"><i style="width:95%"></i></div>
+        <p class="hint" style="text-align:left;">必殺：重炮扣殺，高點起跳重擊直墜，威力強但出手較慢。</p>
+      </div>
+    </div>
+    <button class="btn gold" id="btnConfirmSelect" disabled>確認 CONFIRM</button>
+    <button class="btn ghost" id="backFromSelect">← 返回</button>
+  </div>
+
+  <div id="screen-gameover" class="overlay hidden">
+    <h1 class="logo" id="goTitle" style="font-size:28px;">獲勝！</h1>
+    <div class="row">
+      <button class="btn" id="btnRematch">再來一場</button>
+      <button class="btn blue" id="btnMenu">回主選單</button>
+    </div>
+  </div>
+
+  <div id="popupLayer"></div>
+</div>
+
+<script>
+(function(){
+"use strict";
+
+// ---------- canvas ----------
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+ctx.imageSmoothingEnabled = false;
+const CW = 800, CH = 450;
+const GROUND_Y = 390;
+const NET_X = 400, NET_H = 108, NET_HALF_W = 6;
+const NET_TOP = GROUND_Y - NET_H;
+const WIN_SCORE = 5;
+
+// ---------- characters ----------
+const CHAR_SPEEDY = {
+  key:'speedy', name:'閃電前鋒', primary:'#e6484f', secondary:'#f1faee', accent:'#ffe08a',
+  speed:4.4, jumpPower:10.4, baseHitPower:6.5, hitCooldown:13,
+  smash:{ vxMag:13, depthMin:130, depthMax:190, cooldown:11, label:'極速平射' }
+};
+const CHAR_POWER = {
+  key:'power', name:'重炮中鋒', primary:'#25436b', secondary:'#f4c542', accent:'#dfe9f5',
+  speed:3.5, jumpPower:11.6, baseHitPower:5.6, hitCooldown:14,
+  smash:{ vxMag:9, depthMin:70, depthMax:120, cooldown:19, label:'重炮扣殺' }
+};
+
+// ---------- state ----------
+let state = 'title'; // title, mode, select, countdown, playing, pointpause, gameover
+let mode = null; // '2p' | 'ai'
+let difficulty = 'normal';
+const DIFF = {
+  easy:{jumpChance:0.55, smashChance:0.12, jitter:70, lookahead:6},
+  normal:{jumpChance:0.80, smashChance:0.28, jitter:34, lookahead:9},
+  hard:{jumpChance:0.96, smashChance:0.48, jitter:12, lookahead:12}
+};
+
+let selecting = { p1:null, p2:null, turn:'p1' }; // for select screen
+
+let players = [];
+let ball = null;
+let scores = [0,0];
+let serveSide = 0;
+let popups = []; // floating text {x,y,text,life,maxLife,color}
+let flashTimer = 0;
+let pointPauseTimer = 0;
+let countdownTimer = 0;
+let frame = 0;
+
+const keys = {};
+window.addEventListener('keydown', e=>{
+  if(['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key)) e.preventDefault();
+  keys[e.code] = true;
+});
+window.addEventListener('keyup', e=>{ keys[e.code] = false; });
+
+// ---------- helpers ----------
+function clamp(v,a,b){ return Math.max(a,Math.min(b,v)); }
+function rand(a,b){ return a + Math.random()*(b-a); }
+
+function makePlayer(side, charDef){
+  const startX = side===0 ? 160 : 640;
+  return {
+    side, char: charDef,
+    x: startX, y: GROUND_Y, vy:0, vx:0,
+    onGround:true, facing: side===0?1:-1,
+    hitCooldown:0, animPhase:0, moving:false,
+    smashFX:0, smashPoseTimer:0,
+    dashCooldown:0, slideTimer:0, isSliding:false, dashDir:1,
+    _prevLeft:false, _prevRight:false, _lastPress:{left:-999, right:-999}
+  };
+}
+
+function newBall(x,y){
+  return { x, y, vx:0, vy:0, radius:13, spin:0, lastHitSide:null, smashFX:0, frozen:true, trail:[], smashGlow:0, smashColor:null };
+}
+
+function resetRally(serveTo){
+  serveSide = serveTo;
+  players[0].x = 160; players[0].y = GROUND_Y; players[0].vy=0; players[0].onGround=true; players[0].hitCooldown=20;
+  players[1].x = 640; players[1].y = GROUND_Y; players[1].vy=0; players[1].onGround=true; players[1].hitCooldown=20;
+  const bx = serveTo===0 ? 170 : 630;
+  ball = newBall(bx, 90);
+  countdownTimer = 45;
+  state = 'countdown';
+}
+
+function addPopup(x,y,text,color){
+  popups.push({x,y,text,life:0,maxLife:50,color:color||'#ffe08a'});
+}
+
+// ---------- input reading ----------
+function getInput(p){
+  if(p.side===0){
+    return { left:!!keys['ArrowLeft'], right:!!keys['ArrowRight'], up:!!keys['ArrowUp'], down:!!keys['ArrowDown'] };
+  } else {
+    if(mode==='ai') return computeAIInput(p);
+    return { left:!!keys['KeyA'], right:!!keys['KeyD'], up:!!keys['KeyW'], down:!!keys['KeyS'] };
+  }
+}
+
+let aiState = { targetX:600, retimer:0 };
+function computeAIInput(ai){
+  const d = DIFF[difficulty];
+  aiState.retimer--;
+  if(aiState.retimer<=0){
+    aiState.retimer = 6;
+    let predicted = ball.x + ball.vx * d.lookahead;
+    predicted += rand(-d.jitter, d.jitter);
+    aiState.targetX = clamp(predicted, NET_X+40, CW-30);
+  }
+  const diff = aiState.targetX - ai.x;
+  const left = diff < -8;
+  const right = diff > 8;
+  let up=false, down=false;
+  const closeH = Math.abs(ball.x-ai.x) < 95;
+  if(closeH && ball.y < ai.y-30 && ball.vy > -3 && ai.onGround && Math.random()<d.jumpChance){
+    up = true;
+  }
+  if(!ai.onGround && Math.abs(ball.x-ai.x)<65 && ball.y < ai.y-55 && Math.random()<d.smashChance){
+    down = true;
+  }
+  return {left,right,up,down};
+}
+
+// ---------- physics ----------
+const GRAVITY_PLAYER = 0.46;
+const GRAVITY_BALL = 0.24;
+const DASH_WINDOW = 16;    // frames allowed between the two taps
+const DASH_DURATION = 12;  // frames the slide burst lasts
+const DASH_COOLDOWN = 30;  // frames before another dash can be triggered
+const DASH_SPEED_MULT = 2.5;
+
+function startSlide(p, dir){
+  p.slideTimer = DASH_DURATION;
+  p.dashDir = dir;
+  p.facing = dir;
+}
+
+function updatePlayer(p){
+  const input = getInput(p);
+  p.moving = false;
+
+  // --- double-tap detection: tap the same direction twice quickly to slide ---
+  const leftEdge = input.left && !p._prevLeft;
+  const rightEdge = input.right && !p._prevRight;
+  if(p.dashCooldown<=0 && p.slideTimer<=0){
+    if(leftEdge){
+      if(frame - p._lastPress.left <= DASH_WINDOW) startSlide(p,-1);
+      p._lastPress.left = frame;
+    }
+    if(rightEdge){
+      if(frame - p._lastPress.right <= DASH_WINDOW) startSlide(p,1);
+      p._lastPress.right = frame;
+    }
+  }
+  p._prevLeft = input.left;
+  p._prevRight = input.right;
+
+  if(p.slideTimer>0){
+    p.isSliding = true;
+    p.x += p.dashDir * p.char.speed * DASH_SPEED_MULT;
+    p.facing = p.dashDir;
+    p.slideTimer--;
+    if(p.slideTimer<=0) p.dashCooldown = DASH_COOLDOWN;
+  } else {
+    p.isSliding = false;
+    if(input.left){ p.x -= p.char.speed; p.facing=-1; p.moving=true; }
+    if(input.right){ p.x += p.char.speed; p.facing=1; p.moving=true; }
+  }
+
+  // clamp to own half
+  if(p.side===0) p.x = clamp(p.x, 34, NET_X-38);
+  else p.x = clamp(p.x, NET_X+38, CW-34);
+
+  if(input.up && p.onGround && !p.isSliding){
+    p.vy = -p.char.jumpPower;
+    p.onGround = false;
+  }
+  p.vy += GRAVITY_PLAYER;
+  p.y += p.vy;
+  if(p.y >= GROUND_Y){ p.y = GROUND_Y; p.vy=0; p.onGround=true; }
+
+  if(p.hitCooldown>0) p.hitCooldown--;
+  if(p.smashFX>0) p.smashFX--;
+  if(p.smashPoseTimer>0) p.smashPoseTimer--;
+  if(p.dashCooldown>0) p.dashCooldown--;
+  if(p.moving) p.animPhase += Math.abs(p.vx||1)*0.3+0.5;
+
+  p._input = input;
+}
+
+function performHit(p){
+  const dx = ball.x - p.x;
+  const dy = ball.y - (p.y - 46);
+  const input = p._input;
+  const facing = p.side===0 ? 1 : -1;
+  const airborne = !p.onGround;
+  let smashed = false;
+
+  if(p.isSliding){
+    // defensive slide-save: safe, modest return — cannot be used to smash
+    ball.vy = -9;
+    ball.vx = p.dashDir*6 + dx*0.15;
+    p.hitCooldown = 16;
+    addPopup(ball.x, ball.y-16, '滑鏟救球!', '#cfd8c8');
+  } else if(airborne && input.down && ball.y < p.y - 16){
+    const s = p.char.smash;
+    const depth = rand(s.depthMin, s.depthMax);
+    let targetX = NET_X + facing*depth;
+    targetX = clamp(targetX, 36, CW-36);
+    let flightTime = Math.abs(targetX - ball.x) / s.vxMag;
+    flightTime = clamp(flightTime, 8, 26);
+    const vx = (targetX - ball.x) / flightTime;
+    const vy = (GROUND_Y - ball.y - 0.5*GRAVITY_BALL*flightTime*flightTime) / flightTime;
+    ball.vx = vx;
+    ball.vy = vy;
+    p.hitCooldown = s.cooldown;
+    p.smashFX = 14;
+    ball.smashFX = 16;
+    smashed = true;
+    p.smashPoseTimer = 26;
+    ball.smashGlow = 34;
+    ball.smashColor = p.char.accent;
+    ball.trail = [];
+    addPopup(ball.x, ball.y-20, s.label, p.char.accent);
+  } else if(input.up){
+    ball.vy = -10;
+    ball.vx = facing*5 + dx*0.12;
+    p.hitCooldown = p.char.hitCooldown;
+  } else {
+    ball.vy = -8;
+    ball.vx = facing*p.char.baseHitPower + dx*0.18;
+    p.hitCooldown = p.char.hitCooldown;
+  }
+  ball.vx = clamp(ball.vx, -16, 16);
+  ball.vy = clamp(ball.vy, -16, 16);
+  ball.lastHitSide = p.side;
+  // push ball out of hit box to avoid double contact
+  const pushDir = dx>=0?1:-1;
+  ball.x += pushDir*6;
+  ball.y -= 6;
+  ball.frozen = false;
+}
+
+function updateBall(){
+  if(ball.frozen) return;
+  ball.vy += GRAVITY_BALL;
+  ball.x += ball.vx;
+  ball.y += ball.vy;
+  ball.spin += ball.vx*0.06;
+  if(ball.smashFX>0) ball.smashFX--;
+
+  if(ball.smashGlow>0){
+    ball.trail.push({x:ball.x,y:ball.y});
+    if(ball.trail.length>11) ball.trail.shift();
+    ball.smashGlow--;
+  } else if(ball.trail.length>0){
+    ball.trail.shift();
+  }
+
+  // walls
+  if(ball.x - ball.radius < 4){ ball.x = 4+ball.radius; ball.vx = -ball.vx*0.65; }
+  if(ball.x + ball.radius > CW-4){ ball.x = CW-4-ball.radius; ball.vx = -ball.vx*0.65; }
+  if(ball.y - ball.radius < 4){ ball.y = 4+ball.radius; ball.vy = Math.abs(ball.vy)*0.5; }
+
+  // there is no net/pole in this soccer version — the ball flies freely across
+  // the halfway line; only players are confined to their own half.
+
+  // player collisions
+  for(const p of players){
+    if(p.hitCooldown>0) continue;
+    const hy = p.isSliding ? p.y-18 : p.y-46;
+    const hitRadius = p.isSliding ? 52 : 42;
+    const dx = ball.x-p.x, dy = ball.y-hy;
+    const dist = Math.sqrt(dx*dx+dy*dy);
+    if(dist < hitRadius+ball.radius){
+      performHit(p);
+      break;
+    }
+  }
+
+  // ground = point
+  if(ball.y + ball.radius >= GROUND_Y+2){
+    const landedSide = ball.x < NET_X ? 0 : 1;
+    handlePoint(landedSide);
+  }
+}
+
+function handlePoint(landedSide){
+  const winner = 1-landedSide;
+  scores[winner]++;
+  flashTimer = 30;
+  addPopup(NET_X, 200, players[winner].char.name+' 得分!', '#ffe08a');
+  if(scores[winner] >= WIN_SCORE){
+    state='gameover-pending';
+    pointPauseTimer = 40;
+  } else {
+    state='pointpause';
+    pointPauseTimer = 55;
+    serveSide = landedSide;
+  }
+}
+
+// ---------- AI difficulty buttons ----------
+document.querySelectorAll('.diffrow .btn').forEach(b=>{
+  b.addEventListener('click', ()=>{
+    document.querySelectorAll('.diffrow .btn').forEach(x=>x.classList.remove('active'));
+    b.classList.add('active');
+    difficulty = b.dataset.d;
+  });
+});
+
+// ---------- screen management ----------
+const screens = {
+  title: document.getElementById('screen-title'),
+  mode: document.getElementById('screen-mode'),
+  select: document.getElementById('screen-select'),
+  gameover: document.getElementById('screen-gameover'),
+};
+function showScreen(name){
+  Object.values(screens).forEach(s=>s.classList.add('hidden'));
+  if(screens[name]) screens[name].classList.remove('hidden');
+}
+
+document.getElementById('btnToMode').onclick = ()=>{ showScreen('mode'); };
+document.getElementById('backFromMode').onclick = ()=>{ showScreen('title'); };
+
+document.getElementById('btn2p').onclick = ()=>{
+  mode='2p';
+  document.getElementById('diffWrap').classList.add('hidden');
+  startSelect();
+};
+document.getElementById('btnAI').onclick = ()=>{
+  mode='ai';
+  document.getElementById('diffWrap').classList.remove('hidden');
+  startSelect();
+};
+
+function startSelect(){
+  selecting = {p1:null,p2:null,turn:'p1'};
+  document.getElementById('selWhoLabel').textContent = 'P1 請選擇角色';
+  document.getElementById('cardSpeedy').classList.remove('picked');
+  document.getElementById('cardPower').classList.remove('picked');
+  document.getElementById('btnConfirmSelect').disabled = true;
+  showScreen('select');
+}
+document.getElementById('backFromSelect').onclick = ()=>{ showScreen('mode'); };
+
+function pickChar(key){
+  if(selecting.turn==='p1'){
+    selecting.p1 = key;
+    document.getElementById('cardSpeedy').classList.toggle('picked', key==='speedy');
+    document.getElementById('cardPower').classList.toggle('picked', key==='power');
+    if(mode==='2p'){
+      selecting.turn='p2';
+      document.getElementById('selWhoLabel').textContent = 'P2 請選擇角色';
+    } else {
+      selecting.p2 = key==='speedy' ? 'power' : 'speedy';
+      document.getElementById('btnConfirmSelect').disabled = false;
+    }
+  } else if(selecting.turn==='p2'){
+    selecting.p2 = key;
+    document.getElementById('btnConfirmSelect').disabled = false;
+  }
+}
+document.getElementById('cardSpeedy').onclick = ()=>pickChar('speedy');
+document.getElementById('cardPower').onclick = ()=>pickChar('power');
+
+document.getElementById('btnConfirmSelect').onclick = ()=>{
+  const defP1 = selecting.p1==='speedy'?CHAR_SPEEDY:CHAR_POWER;
+  const defP2 = selecting.p2==='speedy'?CHAR_SPEEDY:CHAR_POWER;
+  players = [ makePlayer(0, defP1), makePlayer(1, defP2) ];
+  scores = [0,0];
+  popups = [];
+  showScreen('none');
+  resetRally(0);
+};
+
+document.getElementById('btnRematch').onclick = ()=>{
+  scores=[0,0];
+  players = [ makePlayer(0, players[0].char), makePlayer(1, players[1].char) ];
+  showScreen('none');
+  resetRally(0);
+};
+document.getElementById('btnMenu').onclick = ()=>{
+  state='title';
+  showScreen('title');
+};
+
+function showScreenNone(){ Object.values(screens).forEach(s=>s.classList.add('hidden')); }
+// patch showScreen to allow 'none'
+const _origShow = showScreen;
+function showScreenFixed(name){
+  Object.values(screens).forEach(s=>s.classList.add('hidden'));
+  if(screens[name]) screens[name].classList.remove('hidden');
+}
+
+// ---------- drawing ----------
+function drawPitch(){
+  // sky
+  const grad = ctx.createLinearGradient(0,0,0,GROUND_Y);
+  grad.addColorStop(0,'#132a40');
+  grad.addColorStop(1,'#1c3f52');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0,0,CW,GROUND_Y-60);
+
+  // floodlight glows
+  ctx.save();
+  ctx.globalAlpha = 0.18;
+  ctx.fillStyle = '#fff6d0';
+  ctx.beginPath(); ctx.arc(60,20,120,0,Math.PI*2); ctx.fill();
+  ctx.beginPath(); ctx.arc(CW-60,20,120,0,Math.PI*2); ctx.fill();
+  ctx.restore();
+
+  // bleachers strip
+  ctx.fillStyle = '#0e1f30';
+  ctx.fillRect(0,GROUND_Y-70,CW,14);
+  for(let i=0;i<40;i++){
+    ctx.fillStyle = i%3===0 ? '#e6484f' : (i%3===1 ? '#25436b' : '#f4c542');
+    ctx.globalAlpha = 0.5;
+    ctx.fillRect(i*20, GROUND_Y-68, 10, 8);
+  }
+  ctx.globalAlpha = 1;
+
+  // pitch
+  ctx.fillStyle = '#2d5a27';
+  ctx.fillRect(0, GROUND_Y-56, CW, CH-(GROUND_Y-56));
+  for(let i=0;i<8;i++){
+    ctx.fillStyle = i%2===0 ? '#336b2c' : '#2d5a27';
+    ctx.fillRect(i*100, GROUND_Y-56, 100, CH-(GROUND_Y-56));
+  }
+  // pitch lines
+  ctx.strokeStyle = 'rgba(233,245,225,0.8)';
+  ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(NET_X,GROUND_Y-56); ctx.lineTo(NET_X,CH); ctx.stroke();
+  ctx.beginPath(); ctx.arc(NET_X, CH-10, 40, Math.PI, Math.PI*2); ctx.stroke();
+  ctx.strokeRect(10, GROUND_Y-56, 60, CH-(GROUND_Y-56)-10);
+  ctx.strokeRect(CW-70, GROUND_Y-56, 60, CH-(GROUND_Y-56)-10);
+
+  // ground line
+  ctx.fillStyle = '#1c3a19';
+  ctx.fillRect(0, GROUND_Y+2, CW, 2);
+
+  // no center pole/net — this is a soccer pitch, so the halfway line above
+  // (drawn with the pitch lines) is the only marker between the two halves.
+}
+
+function drawPlayer(p){
+  ctx.save();
+  ctx.translate(p.x, p.y);
+  const flip = p.facing < 0;
+  if(flip) ctx.scale(-1,1);
+
+  const jumpOffset = p.onGround?0: Math.min(10, (GROUND_Y-p.y)*0.05);
+  const legSwing = p.onGround && p.moving ? Math.sin(p.animPhase)*6 : 0;
+  const c = p.char;
+
+  // shadow
+  ctx.globalAlpha = 0.35;
+  ctx.fillStyle = '#000';
+  ctx.beginPath();
+  ctx.ellipse(0, 2, 24 - jumpOffset*1.2, 6, 0,0,Math.PI*2);
+  ctx.fill();
+  ctx.globalAlpha = 1;
+
+  if(p.isSliding){
+    drawSlidePose(p,c);
+  } else if(p.smashPoseTimer>0){
+    if(c.key==='speedy') drawBicycleKickPose(p,c);
+    else drawDivingKickPose(p,c);
+  } else {
+    // legs
+    ctx.fillStyle = '#1a1a1a';
+    ctx.fillRect(-12+legSwing*0.3, -30, 10, 30); // sock left
+    ctx.fillRect(2-legSwing*0.3, -30, 10, 30); // sock right
+    ctx.fillStyle = c.secondary;
+    ctx.fillRect(-14, -46, 28, 18); // shorts
+
+    // torso
+    ctx.fillStyle = c.primary;
+    ctx.fillRect(-15, -74, 30, 30);
+    // jersey stripe/number
+    ctx.fillStyle = c.secondary;
+    ctx.fillRect(-15, -74, 30, 5);
+    ctx.fillStyle = c.accent;
+    ctx.font = 'bold 12px monospace';
+    ctx.textAlign='center';
+    ctx.fillText(c.key==='speedy'?'10':'9', 0, -55);
+
+    // arms
+    ctx.fillStyle = c.primary;
+    const armSwing = p.onGround && p.moving ? Math.sin(p.animPhase+Math.PI)*4 : (p.onGround?0:-6);
+    ctx.fillRect(-20, -72+armSwing*0.4, 6, 20);
+    ctx.fillRect(14, -72-armSwing*0.4, 6, 20);
+
+    // head
+    ctx.fillStyle = '#e8b189';
+    ctx.fillRect(-11, -96, 22, 22);
+    // hair/headband distinguishing accessory
+    if(c.key==='speedy'){
+      ctx.fillStyle = '#2a2a2a';
+      ctx.fillRect(-11,-96,22,7);
+      ctx.fillStyle = c.primary;
+      ctx.fillRect(-11,-90,22,4); // headband
+    } else {
+      ctx.fillStyle = '#2a2a2a';
+      ctx.fillRect(-11,-96,22,5);
+      ctx.fillStyle = c.secondary;
+      ctx.fillRect(6,-94,6,6); // small side hair tuft
+    }
+    // eyes
+    ctx.fillStyle = '#1a1a1a';
+    ctx.fillRect(3,-88,3,3);
+  }
+
+  // smash FX motion lines
+  if(p.smashFX>0){
+    ctx.strokeStyle = c.accent;
+    ctx.globalAlpha = p.smashFX/14;
+    ctx.lineWidth=2;
+    for(let i=0;i<3;i++){
+      ctx.beginPath();
+      ctx.moveTo(-20-i*8,-60+i*6);
+      ctx.lineTo(-34-i*8,-60+i*6);
+      ctx.stroke();
+    }
+    ctx.globalAlpha=1;
+  }
+
+  ctx.restore();
+}
+
+// 滑鏟救球姿勢 — 低身沿地面衝刺，拖出一道塵土
+function drawSlidePose(p,c){
+  ctx.save();
+  ctx.translate(0,-14);
+  const dir = p.dashDir<0 ? -1 : 1;
+  ctx.scale(dir,1);
+
+  // dust puffs trailing behind
+  ctx.fillStyle = 'rgba(224,214,180,0.55)';
+  for(let i=0;i<4;i++){
+    ctx.beginPath();
+    ctx.arc(-26-i*9, -1+i*1.5, 6-i*1.1, 0, Math.PI*2);
+    ctx.fill();
+  }
+
+  // stretched legs smear low along the ground
+  ctx.fillStyle = c.secondary;
+  ctx.fillRect(-24,-8,42,10);
+  ctx.fillStyle = '#1a1a1a';
+  ctx.fillRect(10,-8,14,8); // extended boot
+
+  // torso lying forward, low
+  ctx.fillStyle = c.primary;
+  ctx.fillRect(-16,-24,26,18);
+  ctx.fillStyle = c.secondary;
+  ctx.fillRect(-16,-24,26,5);
+
+  // head down and forward
+  ctx.fillStyle = '#e8b189';
+  ctx.fillRect(6,-32,16,16);
+  ctx.fillStyle = '#2a2a2a';
+  ctx.fillRect(6,-32,16,5);
+
+  ctx.restore();
+}
+
+// 閃電前鋒必殺姿勢：倒掛金鉤 (bicycle kick) — 身體後仰騰空，一腳高高掃向頭頂上方
+function drawBicycleKickPose(p,c){
+  const t = 1 - clamp(p.smashPoseTimer/26, 0, 1);
+  const swing = Math.sin(t*Math.PI); // 0 -> 1 -> 0
+  ctx.save();
+  ctx.translate(0,-40);
+  ctx.rotate(-0.55 - swing*0.55); // lean backward into the flip
+
+  // trailing/bent support leg
+  ctx.save();
+  ctx.rotate(1.15);
+  ctx.fillStyle = '#1a1a1a';
+  ctx.fillRect(-6,0,12,24);
+  ctx.fillStyle = c.secondary;
+  ctx.fillRect(-7,20,14,8);
+  ctx.restore();
+
+  // torso (slight extra lean)
+  ctx.save();
+  ctx.rotate(0.15);
+  ctx.fillStyle = c.primary;
+  ctx.fillRect(-11,-6,22,30);
+  ctx.fillStyle = c.secondary;
+  ctx.fillRect(-11,-6,22,5);
+  // head
+  ctx.fillStyle = '#e8b189';
+  ctx.fillRect(-10,-24,20,20);
+  ctx.fillStyle = '#2a2a2a';
+  ctx.fillRect(-10,-24,20,6);
+  ctx.restore();
+
+  // kicking leg swung high overhead, scissoring further as swing peaks
+  ctx.save();
+  ctx.rotate(-1.85 - swing*0.7);
+  ctx.fillStyle = '#1a1a1a';
+  ctx.fillRect(-6,0,12,48);
+  ctx.fillStyle = c.secondary;
+  ctx.fillRect(-8,42,16,10); // boot
+  ctx.restore();
+
+  // arms flung out for balance
+  ctx.strokeStyle = c.primary; ctx.lineWidth=6; ctx.lineCap='round';
+  ctx.beginPath(); ctx.moveTo(0,-2); ctx.lineTo(-28, 4); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(0,-2); ctx.lineTo(24, -22); ctx.stroke();
+
+  ctx.restore();
+}
+
+// 重砲中鋒必殺姿勢：飛身重炮抽射 — 身體前傾撲出，前腳筆直踢出、後腳延伸拖曳
+function drawDivingKickPose(p,c){
+  const t = 1 - clamp(p.smashPoseTimer/26, 0, 1);
+  const swing = Math.sin(t*Math.PI);
+  ctx.save();
+  ctx.translate(0,-40);
+  ctx.rotate(0.42 + swing*0.35); // dive forward and down
+
+  // back leg trailing, stretched out behind
+  ctx.save();
+  ctx.rotate(1.35);
+  ctx.fillStyle = '#1a1a1a';
+  ctx.fillRect(-6,0,12,40);
+  ctx.fillStyle = c.secondary;
+  ctx.fillRect(-8,34,16,9);
+  ctx.restore();
+
+  // torso, low and forward
+  ctx.save();
+  ctx.rotate(-0.05);
+  ctx.fillStyle = c.primary;
+  ctx.fillRect(-12,-26,24,30);
+  ctx.fillStyle = c.secondary;
+  ctx.fillRect(-12,-26,24,5);
+  // head, focused down toward the ball
+  ctx.fillStyle = '#e8b189';
+  ctx.fillRect(-10,-44,20,20);
+  ctx.fillStyle = '#2a2a2a';
+  ctx.fillRect(-10,-44,20,5);
+  ctx.restore();
+
+  // front kicking leg, driven straight out low and hard
+  ctx.save();
+  ctx.rotate(-1.15 - swing*0.35);
+  ctx.fillStyle = '#1a1a1a';
+  ctx.fillRect(-6,0,12,52);
+  ctx.fillStyle = c.secondary;
+  ctx.fillRect(-8,46,16,10); // boot
+  ctx.restore();
+
+  // arms swept back behind for counter-balance
+  ctx.strokeStyle = c.primary; ctx.lineWidth=7; ctx.lineCap='round';
+  ctx.beginPath(); ctx.moveTo(-4,-18); ctx.lineTo(-32,-6); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(6,-18); ctx.lineTo(30,4); ctx.stroke();
+
+  ctx.restore();
+}
+
+function drawBall(){
+  // afterimage trail (drawn behind the ball, oldest = most faded/small)
+  if(ball.trail.length>0){
+    ctx.save();
+    for(let i=0;i<ball.trail.length;i++){
+      const t = ball.trail[i];
+      const ratio = (i+1)/(ball.trail.length+1);
+      ctx.globalAlpha = ratio*0.45;
+      ctx.fillStyle = ball.smashColor || '#ffe08a';
+      ctx.beginPath();
+      ctx.arc(t.x, t.y, ball.radius*(0.45+0.5*ratio), 0, Math.PI*2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  ctx.save();
+  ctx.translate(ball.x, ball.y);
+
+  // soft glow while smashing - gentle radial falloff, not a harsh bloom
+  if(ball.smashGlow>0){
+    const g = ctx.createRadialGradient(0,0,ball.radius*0.5, 0,0,ball.radius*2.6);
+    const glowAlpha = clamp(ball.smashGlow/34, 0, 1) * 0.5;
+    g.addColorStop(0, hexToRgba(ball.smashColor||'#ffe08a', glowAlpha));
+    g.addColorStop(1, hexToRgba(ball.smashColor||'#ffe08a', 0));
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.arc(0,0,ball.radius*2.6,0,Math.PI*2); ctx.fill();
+  }
+
+  ctx.rotate(ball.spin);
+  ctx.fillStyle = '#f1faee';
+  ctx.beginPath(); ctx.arc(0,0,ball.radius,0,Math.PI*2); ctx.fill();
+  ctx.fillStyle = '#1a1a1a';
+  for(let i=0;i<5;i++){
+    const ang = i*(Math.PI*2/5) - Math.PI/2;
+    const px = Math.cos(ang)*6, py = Math.sin(ang)*6;
+    ctx.beginPath(); ctx.arc(px,py,3.4,0,Math.PI*2); ctx.fill();
+  }
+  ctx.restore();
+}
+
+function hexToRgba(hex, alpha){
+  const h = hex.replace('#','');
+  const r = parseInt(h.substring(0,2),16);
+  const g = parseInt(h.substring(2,4),16);
+  const b = parseInt(h.substring(4,6),16);
+  return `rgba(${r},${g},${b},${alpha})`;
+}
+
+function drawHUD(){
+  ctx.save();
+  ctx.fillStyle = 'rgba(0,0,0,0.4)';
+  ctx.fillRect(0,0,CW,34);
+  ctx.font='bold 20px monospace';
+  ctx.textAlign='center';
+  ctx.fillStyle = players[0].char.primary;
+  ctx.fillText(scores[0], NET_X-40, 25);
+  ctx.fillStyle = players[1].char.primary;
+  ctx.fillText(scores[1], NET_X+40, 25);
+  ctx.fillStyle = '#f1faee';
+  ctx.font='bold 14px monospace';
+  ctx.fillText('VS', NET_X, 24);
+  ctx.font='11px monospace';
+  ctx.textAlign='left';
+  ctx.fillStyle = players[0].char.accent;
+  ctx.fillText(players[0].char.name, 14, 24);
+  ctx.textAlign='right';
+  ctx.fillStyle = players[1].char.accent;
+  ctx.fillText(players[1].char.name, CW-14, 24);
+  ctx.restore();
+}
+
+function drawPopups(){
+  ctx.save();
+  ctx.textAlign='center';
+  for(const pu of popups){
+    ctx.globalAlpha = clamp(1 - pu.life/pu.maxLife, 0, 1);
+    ctx.fillStyle = pu.color;
+    ctx.font='bold 16px monospace';
+    ctx.fillText(pu.text, pu.x, pu.y - pu.life*0.6);
+  }
+  ctx.restore();
+  popups.forEach(pu=>pu.life++);
+  popups = popups.filter(pu=>pu.life < pu.maxLife);
+}
+
+function drawCountdown(){
+  const secs = Math.ceil(countdownTimer/45*1.2)+1;
+  ctx.save();
+  ctx.fillStyle='rgba(0,0,0,0.35)';
+  ctx.fillRect(0,0,CW,CH);
+  ctx.fillStyle='#ffe08a';
+  ctx.font='bold 40px monospace';
+  ctx.textAlign='center';
+  ctx.fillText(countdownTimer>15?'PREPARE':'KICK OFF!', CW/2, CH/2);
+  ctx.restore();
+}
+
+function drawFlash(){
+  if(flashTimer>0){
+    ctx.save();
+    ctx.globalAlpha = flashTimer/30*0.35;
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0,0,CW,CH);
+    ctx.restore();
+    flashTimer--;
+  }
+}
+
+// ---------- swatch previews on select screen ----------
+function drawSwatch(id, charDef){
+  const c = document.getElementById(id);
+  const g = c.getContext('2d');
+  g.imageSmoothingEnabled=false;
+  g.clearRect(0,0,120,90);
+  g.save();
+  g.translate(60,80);
+  g.fillStyle='#000'; g.globalAlpha=0.25;
+  g.beginPath(); g.ellipse(0,2,20,5,0,0,Math.PI*2); g.fill(); g.globalAlpha=1;
+  g.fillStyle='#1a1a1a'; g.fillRect(-10,-26,9,26); g.fillRect(1,-26,9,26);
+  g.fillStyle=charDef.secondary; g.fillRect(-12,-40,24,16);
+  g.fillStyle=charDef.primary; g.fillRect(-13,-64,26,26);
+  g.fillStyle=charDef.accent; g.font='bold 10px monospace'; g.textAlign='center';
+  g.fillText(charDef.key==='speedy'?'10':'9',0,-48);
+  g.fillStyle='#e8b189'; g.fillRect(-9,-84,18,18);
+  if(charDef.key==='speedy'){ g.fillStyle=charDef.primary; g.fillRect(-9,-80,18,4); }
+  else { g.fillStyle='#2a2a2a'; g.fillRect(-9,-84,18,5); }
+  g.restore();
+}
+drawSwatch('swSpeedy', CHAR_SPEEDY);
+drawSwatch('swPower', CHAR_POWER);
+
+// ---------- main loop ----------
+function update(){
+  frame++;
+  if(state==='playing'){
+    for(const p of players) updatePlayer(p);
+    updateBall();
+  } else if(state==='countdown'){
+    for(const p of players) updatePlayer(p); // allow positioning wiggle
+    countdownTimer--;
+    if(countdownTimer<=0){ state='playing'; ball.frozen=false; }
+  } else if(state==='pointpause'){
+    pointPauseTimer--;
+    if(pointPauseTimer<=0){ resetRally(serveSide); }
+  } else if(state==='gameover-pending'){
+    pointPauseTimer--;
+    if(pointPauseTimer<=0){
+      state='gameover';
+      const winnerName = scores[0]>scores[1] ? players[0].char.name+'（P1)' : players[1].char.name+(mode==='ai'?'（AI)':'（P2)');
+      document.getElementById('goTitle').textContent = winnerName + ' 獲勝！';
+      showScreenFixed('gameover');
+    }
+  }
+}
+
+function render(){
+  ctx.clearRect(0,0,CW,CH);
+  drawPitch();
+  if(players.length===2){
+    // draw back-to-front by y for simple depth (not critical, fixed order fine)
+    drawPlayer(players[0]);
+    drawPlayer(players[1]);
+    if(ball) drawBall();
+    drawHUD();
+    drawPopups();
+    if(state==='countdown') drawCountdown();
+    drawFlash();
+  }
+}
+
+function loop(){
+  update();
+  render();
+  requestAnimationFrame(loop);
+}
+loop();
+
+})();
+</script>
+</body>
+</html>
