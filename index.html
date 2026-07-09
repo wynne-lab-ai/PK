@@ -29,11 +29,13 @@
   }
   #stage{
     position:relative;
-    width:800px;height:450px;
+    width:1280px;height:720px;
+    max-width:96vw;
+    aspect-ratio:1280/720;
     box-shadow:0 0 0 4px #000, 0 0 0 8px #3a2a12, 0 20px 60px rgba(0,0,0,0.6);
     background:#000;
   }
-  canvas{display:block;image-rendering:pixelated;width:800px;height:450px;}
+  canvas{display:block;image-rendering:pixelated;width:100%;height:100%;}
   #scanlines{
     position:absolute;inset:0;pointer-events:none;
     background:repeating-linear-gradient(rgba(0,0,0,0) 0px, rgba(0,0,0,0) 2px, rgba(0,0,0,0.12) 3px);
@@ -120,7 +122,7 @@
 </head>
 <body>
 <div id="stage">
-  <canvas id="game" width="800" height="450"></canvas>
+  <canvas id="game" width="1280" height="720"></canvas>
   <div id="scanlines"></div>
   <div id="vignette"></div>
 
@@ -224,6 +226,7 @@
         <tbody id="lbBody"></tbody>
       </table>
     </div>
+    <p class="hint" id="lbStorageHint" style="max-width:460px;font-size:11px;line-height:1.6;"></p>
     <button class="btn ghost" id="backFromLeaderboard">← 返回</button>
   </div>
 
@@ -237,6 +240,9 @@
 // ---------- canvas ----------
 const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d');
+// game logic stays in its original 800x450 coordinate space; we just render it
+// scaled up to fill the larger (1280x720 / "720p") canvas buffer for a sharper picture.
+const SCALE = canvas.width / 800;
 ctx.imageSmoothingEnabled = false;
 const CW = 800, CH = 450;
 const GROUND_Y = 390;
@@ -252,12 +258,12 @@ const GOAL_RIGHT_X1 = CW-150, GOAL_RIGHT_X2 = CW-4; // side1's own goal
 const CHAR_SPEEDY = {
   key:'speedy', name:'閃電前鋒', primary:'#e6484f', secondary:'#f1faee', accent:'#ffe08a',
   speed:4.4, jumpPower:10.4, baseHitPower:6.5, hitCooldown:13,
-  smash:{ vxMag:13, depthMin:130, depthMax:190, cooldown:11, label:'極速平射' }
+  smash:{ vxMag:17, depthMin:130, depthMax:190, cooldown:10, label:'極速平射' }
 };
 const CHAR_POWER = {
   key:'power', name:'重炮中鋒', primary:'#25436b', secondary:'#f4c542', accent:'#dfe9f5',
   speed:3.5, jumpPower:11.6, baseHitPower:5.6, hitCooldown:14,
-  smash:{ vxMag:9, depthMin:70, depthMax:120, cooldown:19, label:'重炮扣殺' }
+  smash:{ vxMag:12, depthMin:90, depthMax:150, cooldown:19, label:'香蕉墜球', dip:true }
 };
 
 // ---------- state ----------
@@ -285,6 +291,7 @@ let pointPauseTimer = 0;
 let countdownTimer = 0;
 let frame = 0;
 let leaderboardReturnScreen = 'title';
+let rallyHits = 0; // consecutive player/AI contacts since the ball was last served — used to ramp up AI aggression and break deterministic back-and-forth loops
 
 const keys = {};
 window.addEventListener('keydown', e=>{
@@ -306,6 +313,7 @@ function makePlayer(side, charDef){
     hitCooldown:0, animPhase:0, moving:false,
     smashFX:0, smashPoseTimer:0,
     dashCooldown:0, slideTimer:0, isSliding:false, dashDir:1,
+    isAI: side===1 && (mode==='ai' || mode==='ranking'),
     _prevLeft:false, _prevRight:false, _lastPress:{left:-999, right:-999}
   };
 }
@@ -316,6 +324,7 @@ function newBall(x,y){
 
 function resetRally(serveTo){
   serveSide = serveTo;
+  rallyHits = 0;
   players[0].x = 160; players[0].y = GROUND_Y; players[0].vy=0; players[0].onGround=true; players[0].hitCooldown=20;
   players[1].x = 640; players[1].y = GROUND_Y; players[1].vy=0; players[1].onGround=true; players[1].hitCooldown=20;
   const bx = serveTo===0 ? 170 : 630;
@@ -339,21 +348,59 @@ function getInput(p){
 }
 
 let aiState = { targetX:600, retimer:0 };
+
+// estimate where the ball will be when it reaches ~ground height, using real projectile
+// physics instead of a straight-line guess — makes the AI track arcs/smashes properly
+// instead of over/under-shooting its positioning.
+function predictBallLandingX(){
+  const g = GRAVITY_BALL;
+  const dy = GROUND_Y - ball.y; // > 0 while ball is above the ground
+  let t = 0;
+  if(dy > 0){
+    const disc = ball.vy*ball.vy + 2*g*dy;
+    t = (-ball.vy + Math.sqrt(Math.max(disc,0))) / g;
+  }
+  t = clamp(t, 0, 40);
+  return ball.x + ball.vx*t;
+}
+
 function computeAIInput(ai){
   const d = DIFF[difficulty];
+  // the longer a rally goes with no score, the more the AI leans on placement variety
+  // (see applyAiAimVariety) rather than brute-force smash spam to break a loop.
+  const aggro = clamp(rallyHits / 10, 0, 1);
   aiState.retimer--;
   if(aiState.retimer<=0){
     aiState.retimer = d.reaction||6;
-    let predicted = ball.x + ball.vx * d.lookahead;
+    let predicted = predictBallLandingX();
     predicted += rand(-d.jitter, d.jitter);
+
+    if(mode==='ranking'){
+      // Ranking mode: the AI's job is to guard its own goal box, not to contest every
+      // ball on the pitch. Balls landing well out in front (out of the scoring box) are
+      // only loosely tracked — and can be left to bounce off the grass — while anything
+      // heading for the goal mouth gets fully chased down. This keeps the AI's movement
+      // from looking like a robotic wall glued to the ball's x-position at all times.
+      const homeX = (GOAL_RIGHT_X1 + GOAL_RIGHT_X2) / 2;
+      const distOutsideBox = Math.max(0, GOAL_RIGHT_X1 - predicted);
+      const threat = clamp(1 - distOutsideBox/170, 0, 1);
+      const trackWeight = Math.max(0.22, threat);
+      predicted = predicted*trackWeight + homeX*(1-trackWeight);
+    }
+
     aiState.targetX = clamp(predicted, NET_X+40, CW-30);
   }
   const diff = aiState.targetX - ai.x;
   const left = diff < -8;
   const right = diff > 8;
   let up=false, down=false;
-  const closeH = Math.abs(ball.x-ai.x) < 95;
-  if(closeH && ball.y < ai.y-30 && ball.vy > -3 && ai.onGround && Math.random()<d.jumpChance){
+
+  // Standing hit-circle reaches roughly from (ai.y-88) up to (ai.y-4) — the AI should only
+  // leave the ground when the ball genuinely can't be reached from a standing hit; jumping
+  // reflexively at every airborne ball is what let a well-timed low shot slip underneath it.
+  const closeH = Math.abs(ball.x-ai.x) < 90 + aggro*15;
+  const outOfStandingReach = ball.y < ai.y - 84;
+  if(closeH && outOfStandingReach && ball.vy > -3 && ai.onGround && Math.random()<d.jumpChance){
     up = true;
   }
   if(!ai.onGround && Math.abs(ball.x-ai.x)<65 && ball.y < ai.y-55 && Math.random()<d.smashChance){
@@ -429,12 +476,28 @@ function updatePlayer(p){
   p._input = input;
 }
 
+// The longer a rally drags on with no score, the more the AI stops just mirroring the
+// ball straight back and starts actively trying to place it away from the human — and
+// varies the power/arc a bit each time so consecutive returns aren't identical bounces.
+function applyAiAimVariety(p, facing, aggro){
+  if(aggro <= 0) return;
+  const opponent = players[1-p.side];
+  // where would placing the ball far from the opponent's current spot send it?
+  const openSpotX = clamp(ball.x + facing*(120 + rand(0,80)), NET_X+30, CW-30);
+  const steer = clamp((openSpotX - opponent.x) * 0.09, -5, 5) * aggro;
+  ball.vx += steer + rand(-1.4, 1.4)*aggro;
+  ball.vy -= rand(0, 2.4)*aggro;
+}
+
 function performHit(p){
   const dx = ball.x - p.x;
   const dy = ball.y - (p.y - 46);
   const input = p._input;
   const facing = p.side===0 ? 1 : -1;
   let smashed = false;
+  ball.dipPending = false;
+  rallyHits++;
+  const aggro = clamp(rallyHits / 10, 0, 1); // how "stale" this rally is getting
 
   if(p.isSliding){
     // defensive slide-save: safe, modest return — cannot be used to smash
@@ -442,17 +505,30 @@ function performHit(p){
     ball.vx = p.dashDir*6 + dx*0.15;
     p.hitCooldown = 16;
     addPopup(ball.x, ball.y-16, '滑鏟救球!', '#cfd8c8');
-  } else if(input.down && ball.y < p.y - 16){
+  } else if(input.down && ball.y < GROUND_Y - 16){
+    // overhead check is anchored to ground level (not the player's current jump height) —
+    // otherwise jumping to meet the ball made the smash window *stricter*, not easier.
     const s = p.char.smash;
     const depth = rand(s.depthMin, s.depthMax);
     let targetX = NET_X + facing*depth;
     targetX = clamp(targetX, 36, CW-36);
     let flightTime = Math.abs(targetX - ball.x) / s.vxMag;
-    flightTime = clamp(flightTime, 8, 26);
+    flightTime = clamp(flightTime, 6, 26);
     const vx = (targetX - ball.x) / flightTime;
-    const vy = (GROUND_Y - ball.y - 0.5*GRAVITY_BALL*flightTime*flightTime) / flightTime;
-    ball.vx = vx;
-    ball.vy = vy;
+    if(s.dip){
+      // "banana ball": launched almost flat with barely any lift, glides for a stretch,
+      // then gets a sudden extra downward kick partway through the flight so it visibly
+      // sinks into the goal instead of following a smooth symmetric arc.
+      ball.vx = vx;
+      ball.vy = -1.6;
+      ball.dipPending = true;
+      ball.dipTimer = Math.max(4, Math.round(flightTime*0.55));
+      ball.dipKick = 8.5;
+    } else {
+      const vy = (GROUND_Y - ball.y - 0.5*GRAVITY_BALL*flightTime*flightTime) / flightTime;
+      ball.vx = vx;
+      ball.vy = vy;
+    }
     p.hitCooldown = s.cooldown;
     p.smashFX = 14;
     ball.smashFX = 16;
@@ -466,12 +542,14 @@ function performHit(p){
     ball.vy = -10;
     ball.vx = facing*5 + dx*0.12;
     p.hitCooldown = p.char.hitCooldown;
+    if(p.isAI) applyAiAimVariety(p, facing, aggro);
   } else {
     ball.vy = -8;
     ball.vx = facing*p.char.baseHitPower + dx*0.18;
     p.hitCooldown = p.char.hitCooldown;
+    if(p.isAI) applyAiAimVariety(p, facing, aggro);
   }
-  ball.vx = clamp(ball.vx, -16, 16);
+  ball.vx = clamp(ball.vx, -18, 18);
   ball.vy = clamp(ball.vy, -16, 16);
   ball.lastHitSide = p.side;
   // push ball out of hit box to avoid double contact
@@ -489,6 +567,15 @@ function updateBall(){
   ball.spin += ball.vx*0.06;
   if(ball.smashFX>0) ball.smashFX--;
 
+  // banana-ball late dip: after gliding flat for a while, add one sudden downward kick
+  if(ball.dipPending){
+    ball.dipTimer--;
+    if(ball.dipTimer<=0){
+      ball.vy += ball.dipKick;
+      ball.dipPending = false;
+    }
+  }
+
   if(ball.smashGlow>0){
     ball.trail.push({x:ball.x,y:ball.y});
     if(ball.trail.length>11) ball.trail.shift();
@@ -498,8 +585,8 @@ function updateBall(){
   }
 
   // walls
-  if(ball.x - ball.radius < 4){ ball.x = 4+ball.radius; ball.vx = -ball.vx*0.65; }
-  if(ball.x + ball.radius > CW-4){ ball.x = CW-4-ball.radius; ball.vx = -ball.vx*0.65; }
+  if(ball.x - ball.radius < 4){ ball.x = 4+ball.radius; ball.vx = -ball.vx*0.65 + rand(-0.5,0.5); }
+  if(ball.x + ball.radius > CW-4){ ball.x = CW-4-ball.radius; ball.vx = -ball.vx*0.65 + rand(-0.5,0.5); }
   if(ball.y - ball.radius < 4){ ball.y = 4+ball.radius; ball.vy = Math.abs(ball.vy)*0.5; }
 
   // there is no net/pole in this soccer version — the ball flies freely across
@@ -508,8 +595,8 @@ function updateBall(){
   // player collisions
   for(const p of players){
     if(p.hitCooldown>0) continue;
-    const hy = p.isSliding ? p.y-18 : p.y-46;
-    const hitRadius = p.isSliding ? 52 : 42;
+    const hy = p.isSliding ? p.y-24 : p.y-46;
+    const hitRadius = p.isSliding ? 36 : (p.onGround ? 42 : 48);
     const dx = ball.x-p.x, dy = ball.y-hy;
     const dist = Math.sqrt(dx*dx+dy*dy);
     if(dist < hitRadius+ball.radius){
@@ -526,10 +613,11 @@ function updateBall(){
       } else if(ball.x >= GOAL_RIGHT_X1 && ball.x <= GOAL_RIGHT_X2){
         handleRankingScore();
       } else {
-        // hit the open grass — bounce back instead of scoring
+        // hit the open grass — bounce back instead of scoring, with a little natural
+        // variance each time so the ball doesn't just retrace the same path forever
         ball.y = GROUND_Y+2-ball.radius;
-        ball.vy = -Math.max(Math.abs(ball.vy)*0.55, 4);
-        ball.vx *= 0.9;
+        ball.vy = -Math.max(Math.abs(ball.vy)*rand(0.48,0.62), 4);
+        ball.vx = ball.vx*0.9 + rand(-1.4,1.4);
       }
     } else {
       const landedSide = ball.x < NET_X ? 0 : 1;
@@ -691,27 +779,44 @@ document.getElementById('btnMenu').onclick = ()=>{
   showScreen('title');
 };
 
-// ---------- ranking mode: leaderboard (localStorage) ----------
+// ---------- ranking mode: leaderboard storage ----------
+// True cross-device sharing needs a real backend, which a standalone HTML file can't provide
+// on its own. If this page is running somewhere that exposes `window.storage` (e.g. pasted
+// into a Claude.ai Artifact, which gives artifacts a shared key/value store), we use that so
+// everyone using the artifact sees the same leaderboard. Otherwise we fall back to this
+// browser's localStorage, which only persists on this device/browser.
 const LB_KEY = 'pixelSoccerClash_leaderboard_v1';
-function loadLeaderboard(){
+const HAS_SHARED_STORAGE = (typeof window !== 'undefined' && !!window.storage);
+
+async function loadLeaderboard(){
+  if(HAS_SHARED_STORAGE){
+    try{
+      const res = await window.storage.get(LB_KEY, true);
+      const raw = res ? JSON.parse(res.value) : [];
+      return Array.isArray(raw) ? raw : [];
+    }catch(e){ return []; }
+  }
   try{
     const raw = JSON.parse(localStorage.getItem(LB_KEY));
     return Array.isArray(raw) ? raw : [];
   }catch(e){ return []; }
 }
-function saveLeaderboard(list){
+async function saveLeaderboard(list){
+  if(HAS_SHARED_STORAGE){
+    try{ await window.storage.set(LB_KEY, JSON.stringify(list), true); return; }catch(e){ /* fall through */ }
+  }
   try{ localStorage.setItem(LB_KEY, JSON.stringify(list)); }catch(e){ /* storage unavailable — ignore */ }
 }
 function formatDate(d){
   return d.getFullYear()+'/'+String(d.getMonth()+1).padStart(2,'0')+'/'+String(d.getDate()).padStart(2,'0');
 }
-function addToLeaderboard(name, score){
-  const list = loadLeaderboard();
+async function addToLeaderboard(name, score){
+  const list = await loadLeaderboard();
   list.push({ name, score, date: formatDate(new Date()), ts: Date.now() });
   // higher score first; on a tie, whoever registered earlier stays ranked higher
   list.sort((a,b)=> b.score-a.score || a.ts-b.ts);
   if(list.length>10) list.length = 10;
-  saveLeaderboard(list);
+  await saveLeaderboard(list);
   return list;
 }
 function escapeHtml(s){
@@ -719,44 +824,54 @@ function escapeHtml(s){
   d.textContent = s;
   return d.innerHTML;
 }
-function renderLeaderboard(){
-  const list = loadLeaderboard();
+async function renderLeaderboard(){
   const tbody = document.getElementById('lbBody');
+  tbody.innerHTML = '<tr><td colspan="4" style="padding:14px;color:#6c8299;">載入中…</td></tr>';
+  const list = await loadLeaderboard();
   if(list.length===0){
     tbody.innerHTML = '<tr><td colspan="4" style="padding:14px;color:#6c8299;">尚無紀錄，快來挑戰排行模式！</td></tr>';
-    return;
+  } else {
+    tbody.innerHTML = list.map((row,i)=>
+      `<tr><td>${i+1}</td><td>${escapeHtml(row.name)}</td><td>${row.score}</td><td>${row.date}</td></tr>`
+    ).join('');
   }
-  tbody.innerHTML = list.map((row,i)=>
-    `<tr><td>${i+1}</td><td>${escapeHtml(row.name)}</td><td>${row.score}</td><td>${row.date}</td></tr>`
-  ).join('');
+  const hint = document.getElementById('lbStorageHint');
+  if(hint){
+    hint.textContent = HAS_SHARED_STORAGE
+      ? '紀錄已儲存在共用空間，所有使用這個版本的玩家共享同一份排行榜。'
+      : '紀錄僅儲存在目前這個瀏覽器（localStorage）。換裝置、換瀏覽器或清除瀏覽器資料都會遺失，如需真正跨裝置共用的排行榜，需要另外串接後端資料庫（例如 Firebase、Supabase）。';
+  }
 }
 
 document.getElementById('btnShowLeaderboardTitle').onclick = ()=>{
   leaderboardReturnScreen = 'title';
-  renderLeaderboard();
   showScreenFixed('leaderboard');
+  renderLeaderboard();
 };
 document.getElementById('btnShowLeaderboard').onclick = ()=>{
   leaderboardReturnScreen = 'mode';
-  renderLeaderboard();
   showScreenFixed('leaderboard');
+  renderLeaderboard();
 };
 document.getElementById('btnRankShowBoard').onclick = ()=>{
   leaderboardReturnScreen = 'rankresult';
-  renderLeaderboard();
   showScreenFixed('leaderboard');
+  renderLeaderboard();
 };
 document.getElementById('backFromLeaderboard').onclick = ()=>{
   showScreenFixed(leaderboardReturnScreen);
 };
 
-document.getElementById('btnSubmitRank').onclick = ()=>{
+document.getElementById('btnSubmitRank').onclick = async ()=>{
+  const btn = document.getElementById('btnSubmitRank');
   const raw = document.getElementById('rankNickInput').value.trim();
   const name = (raw ? Array.from(raw).slice(0,8).join('') : 'PLAYER');
-  addToLeaderboard(name, scores[0]);
+  btn.disabled = true;
+  await addToLeaderboard(name, scores[0]);
+  btn.disabled = false;
   leaderboardReturnScreen = 'title';
-  renderLeaderboard();
   showScreenFixed('leaderboard');
+  renderLeaderboard();
 };
 
 function showRankResult(){
@@ -1219,6 +1334,7 @@ function update(){
 }
 
 function render(){
+  ctx.setTransform(SCALE,0,0,SCALE,0,0);
   ctx.clearRect(0,0,CW,CH);
   drawPitch();
   if(players.length===2){
