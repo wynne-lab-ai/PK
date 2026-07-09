@@ -102,6 +102,20 @@
   .diffrow .btn{font-size:12px;padding:8px 14px;background:#1c2f42;box-shadow:3px 3px 0 #000;}
   .diffrow .btn.active{background:var(--gold);color:#2a1c02;}
   #popupLayer{position:absolute;inset:0;pointer-events:none;}
+  .btn.purple{background:#7a3fa0;}
+  .pixel-input{
+    font-family:inherit;font-size:15px;letter-spacing:2px;
+    padding:9px 12px;background:#0e1c2c;border:3px solid #000;
+    color:var(--cream);outline:none;box-shadow:3px 3px 0 rgba(0,0,0,0.5);
+    width:220px;text-align:center;
+  }
+  .pixel-input:focus{outline:2px solid var(--gold);}
+  .lb-table{border-collapse:collapse;width:480px;max-width:90vw;font-size:12px;margin-top:4px;}
+  .lb-table th,.lb-table td{border:2px solid #1c2f42;padding:6px 8px;text-align:center;}
+  .lb-table th{background:#132a40;color:var(--gold);letter-spacing:1px;font-size:11px;}
+  .lb-table td{background:#0e1c2c;color:var(--cream);}
+  .lb-table tbody tr:first-child td{color:var(--gold);}
+  #screen-leaderboard .overlay-scroll{max-height:280px;overflow-y:auto;}
 </style>
 </head>
 <body>
@@ -117,6 +131,7 @@
       <button class="btn" id="btnToMode">開始比賽 START</button>
     </div>
     <p class="hint">P1：方向鍵 ← → 移動 ／ ↑ 跳躍 ／ ↓ 蓄勢殺球　　P2：A D 移動 ／ W 跳躍 ／ S 蓄勢殺球<br>技巧：快速連按兩下 ← 或 → 可觸發「滑鏟救球」，貼地衝刺接球（無法殺球，屬防守用）</p>
+    <button class="btn ghost" id="btnShowLeaderboardTitle">🏆 排行榜 RANKING BOARD</button>
   </div>
 
   <div id="screen-mode" class="overlay hidden">
@@ -124,6 +139,7 @@
     <div class="row">
       <button class="btn" id="btn2p">雙人對戰 2P</button>
       <button class="btn blue" id="btnAI">單人 VS AI</button>
+      <button class="btn purple" id="btnRanking">排行模式 RANKING</button>
     </div>
     <div id="diffWrap" class="hidden">
       <p class="subtitle" style="margin-bottom:6px;">AI 難度</p>
@@ -133,6 +149,10 @@
         <button class="btn" data-d="hard">困難</button>
       </div>
     </div>
+    <div id="rankNote" class="hidden">
+      <p class="hint">排行模式：僅能單人挑戰 AI，AI 難度固定為「地獄 EXTREME」，比單人模式的困難更強。球必須踢進對方球門白框內才算得分，踢在其他草地上會直接彈回。沒有時間或回合限制，只要被 AI 攻破球門比賽立即結束，賽後依「連續進球數」登上排行榜（需 2 分以上）。</p>
+    </div>
+    <button class="btn ghost" id="btnShowLeaderboard">🏆 查看排行榜</button>
     <button class="btn ghost" id="backFromMode">← 返回</button>
   </div>
 
@@ -175,6 +195,38 @@
     </div>
   </div>
 
+  <div id="screen-rankresult" class="overlay hidden">
+    <h1 class="logo" id="rankTitle" style="font-size:26px;">比賽結束</h1>
+    <div class="subtitle" id="rankScoreLine" style="font-size:17px;color:var(--gold);letter-spacing:2px;">連續進球：0</div>
+    <div id="rankQualify" class="hidden">
+      <p class="hint">恭喜達標！輸入暱稱登上排行榜（最多 8 字，中英文、符號皆可）</p>
+      <input id="rankNickInput" class="pixel-input" maxlength="8" placeholder="輸入暱稱">
+      <div class="row" style="margin-top:12px;">
+        <button class="btn gold" id="btnSubmitRank">送出上榜 SUBMIT</button>
+      </div>
+    </div>
+    <div id="rankNotQualify" class="hidden">
+      <p class="hint">連續進球需達 2 分以上才能上榜，再挑戰一次吧！</p>
+    </div>
+    <div class="row" style="margin-top:10px;">
+      <button class="btn" id="btnRankRematch">再挑戰一次</button>
+      <button class="btn blue" id="btnRankMenu">回主選單</button>
+      <button class="btn ghost" id="btnRankShowBoard">查看排行榜</button>
+    </div>
+  </div>
+
+  <div id="screen-leaderboard" class="overlay hidden">
+    <h1 class="logo" style="font-size:24px;">排行榜 RANKING</h1>
+    <p class="hint" style="margin:-6px 0 4px;">排行模式・連續進球紀錄（Top 10）</p>
+    <div class="overlay-scroll">
+      <table class="lb-table">
+        <thead><tr><th>名次</th><th>暱稱</th><th>連續進球</th><th>登錄日期</th></tr></thead>
+        <tbody id="lbBody"></tbody>
+      </table>
+    </div>
+    <button class="btn ghost" id="backFromLeaderboard">← 返回</button>
+  </div>
+
   <div id="popupLayer"></div>
 </div>
 
@@ -191,6 +243,10 @@ const GROUND_Y = 390;
 const NET_X = 400, NET_H = 108, NET_HALF_W = 6;
 const NET_TOP = GROUND_Y - NET_H;
 const WIN_SCORE = 5;
+// ranking-mode goal boxes (the white frame boxes drawn at each end of the pitch)
+// widened well past a single player's hit-reach so simply parking in goal can't block everything
+const GOAL_LEFT_X1 = 4, GOAL_LEFT_X2 = 150;         // side0's own goal
+const GOAL_RIGHT_X1 = CW-150, GOAL_RIGHT_X2 = CW-4; // side1's own goal
 
 // ---------- characters ----------
 const CHAR_SPEEDY = {
@@ -205,13 +261,16 @@ const CHAR_POWER = {
 };
 
 // ---------- state ----------
-let state = 'title'; // title, mode, select, countdown, playing, pointpause, gameover
-let mode = null; // '2p' | 'ai'
+let state = 'title'; // title, mode, select, countdown, playing, pointpause, gameover, rankresult-pending, rankresult
+let mode = null; // '2p' | 'ai' | 'ranking'
 let difficulty = 'normal';
 const DIFF = {
-  easy:{jumpChance:0.55, smashChance:0.12, jitter:70, lookahead:6},
-  normal:{jumpChance:0.80, smashChance:0.28, jitter:34, lookahead:9},
-  hard:{jumpChance:0.96, smashChance:0.48, jitter:12, lookahead:12}
+  easy:{jumpChance:0.55, smashChance:0.12, jitter:70, lookahead:6, reaction:6},
+  normal:{jumpChance:0.80, smashChance:0.28, jitter:34, lookahead:9, reaction:6},
+  hard:{jumpChance:0.96, smashChance:0.48, jitter:12, lookahead:12, reaction:5},
+  // ranking-mode only: noticeably stronger than "hard" — reacts almost instantly,
+  // predicts further ahead, jumps/smashes far more aggressively, barely misreads the ball
+  extreme:{jumpChance:1.0, smashChance:0.72, jitter:4, lookahead:15, reaction:3}
 };
 
 let selecting = { p1:null, p2:null, turn:'p1' }; // for select screen
@@ -225,6 +284,7 @@ let flashTimer = 0;
 let pointPauseTimer = 0;
 let countdownTimer = 0;
 let frame = 0;
+let leaderboardReturnScreen = 'title';
 
 const keys = {};
 window.addEventListener('keydown', e=>{
@@ -273,7 +333,7 @@ function getInput(p){
   if(p.side===0){
     return { left:!!keys['ArrowLeft'], right:!!keys['ArrowRight'], up:!!keys['ArrowUp'], down:!!keys['ArrowDown'] };
   } else {
-    if(mode==='ai') return computeAIInput(p);
+    if(mode==='ai' || mode==='ranking') return computeAIInput(p);
     return { left:!!keys['KeyA'], right:!!keys['KeyD'], up:!!keys['KeyW'], down:!!keys['KeyS'] };
   }
 }
@@ -283,7 +343,7 @@ function computeAIInput(ai){
   const d = DIFF[difficulty];
   aiState.retimer--;
   if(aiState.retimer<=0){
-    aiState.retimer = 6;
+    aiState.retimer = d.reaction||6;
     let predicted = ball.x + ball.vx * d.lookahead;
     predicted += rand(-d.jitter, d.jitter);
     aiState.targetX = clamp(predicted, NET_X+40, CW-30);
@@ -374,7 +434,6 @@ function performHit(p){
   const dy = ball.y - (p.y - 46);
   const input = p._input;
   const facing = p.side===0 ? 1 : -1;
-  const airborne = !p.onGround;
   let smashed = false;
 
   if(p.isSliding){
@@ -383,7 +442,7 @@ function performHit(p){
     ball.vx = p.dashDir*6 + dx*0.15;
     p.hitCooldown = 16;
     addPopup(ball.x, ball.y-16, '滑鏟救球!', '#cfd8c8');
-  } else if(airborne && input.down && ball.y < p.y - 16){
+  } else if(input.down && ball.y < p.y - 16){
     const s = p.char.smash;
     const depth = rand(s.depthMin, s.depthMax);
     let targetX = NET_X + facing*depth;
@@ -459,11 +518,43 @@ function updateBall(){
     }
   }
 
-  // ground = point
+  // ground = point (or bounce, in ranking mode)
   if(ball.y + ball.radius >= GROUND_Y+2){
-    const landedSide = ball.x < NET_X ? 0 : 1;
-    handlePoint(landedSide);
+    if(mode==='ranking'){
+      if(ball.x >= GOAL_LEFT_X1 && ball.x <= GOAL_LEFT_X2){
+        handleRankingConcede();
+      } else if(ball.x >= GOAL_RIGHT_X1 && ball.x <= GOAL_RIGHT_X2){
+        handleRankingScore();
+      } else {
+        // hit the open grass — bounce back instead of scoring
+        ball.y = GROUND_Y+2-ball.radius;
+        ball.vy = -Math.max(Math.abs(ball.vy)*0.55, 4);
+        ball.vx *= 0.9;
+      }
+    } else {
+      const landedSide = ball.x < NET_X ? 0 : 1;
+      handlePoint(landedSide);
+    }
   }
+}
+
+function handleRankingScore(){
+  // player (side0) scored into the AI's goal — streak continues
+  scores[0]++;
+  flashTimer = 24;
+  addPopup(NET_X, 200, '進球！連續 '+scores[0]+' 分', '#ffe08a');
+  state = 'pointpause';
+  pointPauseTimer = 45;
+  serveSide = 1;
+}
+
+function handleRankingConcede(){
+  // AI (side1) scored into the player's goal — match ends immediately
+  scores[1]++;
+  flashTimer = 30;
+  addPopup(NET_X, 200, 'AI 進球！比賽結束', '#e6484f');
+  state = 'rankresult-pending';
+  pointPauseTimer = 45;
 }
 
 function handlePoint(landedSide){
@@ -496,6 +587,8 @@ const screens = {
   mode: document.getElementById('screen-mode'),
   select: document.getElementById('screen-select'),
   gameover: document.getElementById('screen-gameover'),
+  rankresult: document.getElementById('screen-rankresult'),
+  leaderboard: document.getElementById('screen-leaderboard'),
 };
 function showScreen(name){
   Object.values(screens).forEach(s=>s.classList.add('hidden'));
@@ -505,32 +598,49 @@ function showScreen(name){
 document.getElementById('btnToMode').onclick = ()=>{ showScreen('mode'); };
 document.getElementById('backFromMode').onclick = ()=>{ showScreen('title'); };
 
+function setModeExtrasVisibility(){
+  document.getElementById('diffWrap').classList.toggle('hidden', mode!=='ai');
+  document.getElementById('rankNote').classList.toggle('hidden', mode!=='ranking');
+}
+
 document.getElementById('btn2p').onclick = ()=>{
   mode='2p';
-  document.getElementById('diffWrap').classList.add('hidden');
+  setModeExtrasVisibility();
   startSelect();
 };
 document.getElementById('btnAI').onclick = ()=>{
   mode='ai';
-  document.getElementById('diffWrap').classList.remove('hidden');
+  difficulty='normal';
+  document.querySelectorAll('.diffrow .btn').forEach(x=>x.classList.remove('active'));
+  document.querySelector('.diffrow .btn[data-d="normal"]').classList.add('active');
+  setModeExtrasVisibility();
+  startSelect();
+};
+document.getElementById('btnRanking').onclick = ()=>{
+  mode='ranking';
+  difficulty='extreme';
+  setModeExtrasVisibility();
   startSelect();
 };
 
 function startSelect(){
   selecting = {p1:null,p2:null,turn:'p1'};
-  document.getElementById('selWhoLabel').textContent = 'P1 請選擇角色';
-  document.getElementById('cardSpeedy').classList.remove('picked');
-  document.getElementById('cardPower').classList.remove('picked');
+  document.getElementById('selWhoLabel').textContent = mode==='ranking' ? 'P1 請選擇角色（排行模式）' : 'P1 請選擇角色';
+  syncPickedUI();
   document.getElementById('btnConfirmSelect').disabled = true;
   showScreen('select');
 }
 document.getElementById('backFromSelect').onclick = ()=>{ showScreen('mode'); };
 
+// keep both cards' highlighted (yellow) frame in sync with whatever P1 and/or P2 have picked so far
+function syncPickedUI(){
+  document.getElementById('cardSpeedy').classList.toggle('picked', selecting.p1==='speedy' || selecting.p2==='speedy');
+  document.getElementById('cardPower').classList.toggle('picked', selecting.p1==='power' || selecting.p2==='power');
+}
+
 function pickChar(key){
   if(selecting.turn==='p1'){
     selecting.p1 = key;
-    document.getElementById('cardSpeedy').classList.toggle('picked', key==='speedy');
-    document.getElementById('cardPower').classList.toggle('picked', key==='power');
     if(mode==='2p'){
       selecting.turn='p2';
       document.getElementById('selWhoLabel').textContent = 'P2 請選擇角色';
@@ -542,13 +652,27 @@ function pickChar(key){
     selecting.p2 = key;
     document.getElementById('btnConfirmSelect').disabled = false;
   }
+  syncPickedUI();
 }
 document.getElementById('cardSpeedy').onclick = ()=>pickChar('speedy');
 document.getElementById('cardPower').onclick = ()=>pickChar('power');
 
+// ranking-mode AI gets a stat boost on top of the "extreme" behaviour tuning,
+// so it's a clear step up from the single-player "hard" AI, not just smarter reactions
+function boostCharForRanking(base){
+  return Object.assign({}, base, {
+    speed: +(base.speed*1.18).toFixed(2),
+    jumpPower: +(base.jumpPower*1.08).toFixed(2),
+    baseHitPower: +(base.baseHitPower*1.15).toFixed(2),
+    hitCooldown: Math.max(8, Math.round(base.hitCooldown*0.85)),
+    smash: Object.assign({}, base.smash, { cooldown: Math.max(6, Math.round(base.smash.cooldown*0.8)) })
+  });
+}
+
 document.getElementById('btnConfirmSelect').onclick = ()=>{
   const defP1 = selecting.p1==='speedy'?CHAR_SPEEDY:CHAR_POWER;
-  const defP2 = selecting.p2==='speedy'?CHAR_SPEEDY:CHAR_POWER;
+  let defP2 = selecting.p2==='speedy'?CHAR_SPEEDY:CHAR_POWER;
+  if(mode==='ranking') defP2 = boostCharForRanking(defP2);
   players = [ makePlayer(0, defP1), makePlayer(1, defP2) ];
   scores = [0,0];
   popups = [];
@@ -563,6 +687,96 @@ document.getElementById('btnRematch').onclick = ()=>{
   resetRally(0);
 };
 document.getElementById('btnMenu').onclick = ()=>{
+  state='title';
+  showScreen('title');
+};
+
+// ---------- ranking mode: leaderboard (localStorage) ----------
+const LB_KEY = 'pixelSoccerClash_leaderboard_v1';
+function loadLeaderboard(){
+  try{
+    const raw = JSON.parse(localStorage.getItem(LB_KEY));
+    return Array.isArray(raw) ? raw : [];
+  }catch(e){ return []; }
+}
+function saveLeaderboard(list){
+  try{ localStorage.setItem(LB_KEY, JSON.stringify(list)); }catch(e){ /* storage unavailable — ignore */ }
+}
+function formatDate(d){
+  return d.getFullYear()+'/'+String(d.getMonth()+1).padStart(2,'0')+'/'+String(d.getDate()).padStart(2,'0');
+}
+function addToLeaderboard(name, score){
+  const list = loadLeaderboard();
+  list.push({ name, score, date: formatDate(new Date()), ts: Date.now() });
+  // higher score first; on a tie, whoever registered earlier stays ranked higher
+  list.sort((a,b)=> b.score-a.score || a.ts-b.ts);
+  if(list.length>10) list.length = 10;
+  saveLeaderboard(list);
+  return list;
+}
+function escapeHtml(s){
+  const d = document.createElement('div');
+  d.textContent = s;
+  return d.innerHTML;
+}
+function renderLeaderboard(){
+  const list = loadLeaderboard();
+  const tbody = document.getElementById('lbBody');
+  if(list.length===0){
+    tbody.innerHTML = '<tr><td colspan="4" style="padding:14px;color:#6c8299;">尚無紀錄，快來挑戰排行模式！</td></tr>';
+    return;
+  }
+  tbody.innerHTML = list.map((row,i)=>
+    `<tr><td>${i+1}</td><td>${escapeHtml(row.name)}</td><td>${row.score}</td><td>${row.date}</td></tr>`
+  ).join('');
+}
+
+document.getElementById('btnShowLeaderboardTitle').onclick = ()=>{
+  leaderboardReturnScreen = 'title';
+  renderLeaderboard();
+  showScreenFixed('leaderboard');
+};
+document.getElementById('btnShowLeaderboard').onclick = ()=>{
+  leaderboardReturnScreen = 'mode';
+  renderLeaderboard();
+  showScreenFixed('leaderboard');
+};
+document.getElementById('btnRankShowBoard').onclick = ()=>{
+  leaderboardReturnScreen = 'rankresult';
+  renderLeaderboard();
+  showScreenFixed('leaderboard');
+};
+document.getElementById('backFromLeaderboard').onclick = ()=>{
+  showScreenFixed(leaderboardReturnScreen);
+};
+
+document.getElementById('btnSubmitRank').onclick = ()=>{
+  const raw = document.getElementById('rankNickInput').value.trim();
+  const name = (raw ? Array.from(raw).slice(0,8).join('') : 'PLAYER');
+  addToLeaderboard(name, scores[0]);
+  leaderboardReturnScreen = 'title';
+  renderLeaderboard();
+  showScreenFixed('leaderboard');
+};
+
+function showRankResult(){
+  const finalScore = scores[0];
+  const qualify = finalScore >= 2;
+  document.getElementById('rankTitle').textContent = qualify ? '排行挑戰結束！' : '比賽結束';
+  document.getElementById('rankScoreLine').textContent = '連續進球：' + finalScore;
+  document.getElementById('rankQualify').classList.toggle('hidden', !qualify);
+  document.getElementById('rankNotQualify').classList.toggle('hidden', qualify);
+  if(qualify) document.getElementById('rankNickInput').value = '';
+  showScreenFixed('rankresult');
+}
+
+document.getElementById('btnRankRematch').onclick = ()=>{
+  scores=[0,0];
+  players = [ makePlayer(0, players[0].char), makePlayer(1, players[1].char) ];
+  showScreen('none');
+  resetRally(0);
+};
+document.getElementById('btnRankMenu').onclick = ()=>{
   state='title';
   showScreen('title');
 };
@@ -614,8 +828,8 @@ function drawPitch(){
   ctx.lineWidth = 2;
   ctx.beginPath(); ctx.moveTo(NET_X,GROUND_Y-56); ctx.lineTo(NET_X,CH); ctx.stroke();
   ctx.beginPath(); ctx.arc(NET_X, CH-10, 40, Math.PI, Math.PI*2); ctx.stroke();
-  ctx.strokeRect(10, GROUND_Y-56, 60, CH-(GROUND_Y-56)-10);
-  ctx.strokeRect(CW-70, GROUND_Y-56, 60, CH-(GROUND_Y-56)-10);
+  ctx.strokeRect(GOAL_LEFT_X1, GROUND_Y-56, GOAL_LEFT_X2-GOAL_LEFT_X1, CH-(GROUND_Y-56)-10);
+  ctx.strokeRect(GOAL_RIGHT_X1, GROUND_Y-56, GOAL_RIGHT_X2-GOAL_RIGHT_X1, CH-(GROUND_Y-56)-10);
 
   // ground line
   ctx.fillStyle = '#1c3a19';
@@ -994,6 +1208,12 @@ function update(){
       const winnerName = scores[0]>scores[1] ? players[0].char.name+'（P1)' : players[1].char.name+(mode==='ai'?'（AI)':'（P2)');
       document.getElementById('goTitle').textContent = winnerName + ' 獲勝！';
       showScreenFixed('gameover');
+    }
+  } else if(state==='rankresult-pending'){
+    pointPauseTimer--;
+    if(pointPauseTimer<=0){
+      state='rankresult';
+      showRankResult();
     }
   }
 }
