@@ -152,7 +152,7 @@
       </div>
     </div>
     <div id="rankNote" class="hidden">
-      <p class="hint">排行模式：僅能單人挑戰 AI，AI 難度固定為「地獄 EXTREME」，比單人模式的困難更強。球必須踢進對方球門白框內才算得分，踢在其他草地上會直接彈回。沒有時間或回合限制，只要被 AI 攻破球門比賽立即結束，賽後依「連續進球數」登上排行榜（需 2 分以上）。</p>
+      <p class="hint">排行模式：僅能單人挑戰 AI，AI 難度固定為「地獄 EXTREME」，比單人模式的困難更強。球落在對方球門白框範圍內算得分，踢在其他草地上會直接彈回；此外，低平快速的球只要打到底線後方「牆面」且高度在門框範圍內，即使沒落地也直接算進球——貼地強勁的平射同樣能建功，不必只靠殺球。沒有時間或回合限制，只要被 AI 攻破球門比賽立即結束，賽後依「連續進球數」登上排行榜（需 2 分以上）。</p>
     </div>
     <button class="btn ghost" id="btnShowLeaderboard">🏆 查看排行榜</button>
     <button class="btn ghost" id="backFromMode">← 返回</button>
@@ -253,6 +253,11 @@ const WIN_SCORE = 5;
 // widened well past a single player's hit-reach so simply parking in goal can't block everything
 const GOAL_LEFT_X1 = 4, GOAL_LEFT_X2 = 150;         // side0's own goal
 const GOAL_RIGHT_X1 = CW-150, GOAL_RIGHT_X2 = CW-4; // side1's own goal
+// the goal mouth also has a "back wall" — a ball driven low and hard enough to
+// reach the very edge of the pitch while still inside this height band counts as
+// a goal on contact, the same as one that bounces on the ground inside the box.
+// This rewards a well-aimed flat/low drive, not just a smash that dies on the floor.
+const GOAL_MOUTH_TOP = GROUND_Y - 56;
 
 // ---------- characters ----------
 const CHAR_SPEEDY = {
@@ -585,6 +590,19 @@ function updateBall(){
   }
 
   // walls
+  // ranking mode: a ball that reaches the far edge of the pitch while inside the
+  // goal-mouth height band scores on contact — it doesn't need to bounce on the
+  // ground first. This is what lets a flat, driven shot beat the keeper directly.
+  if(mode==='ranking' && ball.y+ball.radius > GOAL_MOUTH_TOP){
+    if(ball.x - ball.radius < 4){
+      handleRankingConcede();
+      return;
+    }
+    if(ball.x + ball.radius > CW-4){
+      handleRankingScore();
+      return;
+    }
+  }
   if(ball.x - ball.radius < 4){ ball.x = 4+ball.radius; ball.vx = -ball.vx*0.65 + rand(-0.5,0.5); }
   if(ball.x + ball.radius > CW-4){ ball.x = CW-4-ball.radius; ball.vx = -ball.vx*0.65 + rand(-0.5,0.5); }
   if(ball.y - ball.radius < 4){ ball.y = 4+ball.radius; ball.vy = Math.abs(ball.vy)*0.5; }
@@ -945,6 +963,24 @@ function drawPitch(){
   ctx.beginPath(); ctx.arc(NET_X, CH-10, 40, Math.PI, Math.PI*2); ctx.stroke();
   ctx.strokeRect(GOAL_LEFT_X1, GROUND_Y-56, GOAL_LEFT_X2-GOAL_LEFT_X1, CH-(GROUND_Y-56)-10);
   ctx.strokeRect(GOAL_RIGHT_X1, GROUND_Y-56, GOAL_RIGHT_X2-GOAL_RIGHT_X1, CH-(GROUND_Y-56)-10);
+
+  // ranking mode: highlight the goal's "back wall" — the height band at each pitch
+  // edge where a flying ball counts as a goal on contact, without needing to land
+  if(mode==='ranking'){
+    ctx.save();
+    const wallH = GROUND_Y - GOAL_MOUTH_TOP;
+    const grdL = ctx.createLinearGradient(0,0,10,0);
+    grdL.addColorStop(0,'rgba(230,72,79,0.9)');
+    grdL.addColorStop(1,'rgba(230,72,79,0.0)');
+    ctx.fillStyle = grdL;
+    ctx.fillRect(0, GOAL_MOUTH_TOP, 10, wallH);
+    const grdR = ctx.createLinearGradient(CW-10,0,CW,0);
+    grdR.addColorStop(0,'rgba(230,72,79,0.0)');
+    grdR.addColorStop(1,'rgba(230,72,79,0.9)');
+    ctx.fillStyle = grdR;
+    ctx.fillRect(CW-10, GOAL_MOUTH_TOP, 10, wallH);
+    ctx.restore();
+  }
 
   // ground line
   ctx.fillStyle = '#1c3a19';
